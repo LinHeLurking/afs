@@ -32,6 +32,8 @@
 - 高层：
   - `execute(ExecuteInput)`（类型化请求与事件）
   - `status()`（类型化 proxy 状态事件）
+  - `prefetch_image(image, tag, timeout)` 全集群预热镜像；
+    成功返回 `None`，全部节点失败时抛出 `GRPCError(UNAVAILABLE)`。
 
 ### 流式特性
 

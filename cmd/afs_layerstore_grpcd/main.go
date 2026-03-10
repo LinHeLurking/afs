@@ -27,8 +27,6 @@ import (
 	"github.com/reyoung/afs/pkg/layerstorepb"
 )
 
-const heartbeatInterval = 10 * time.Second
-
 func main() {
 	var (
 		listenAddr         string
@@ -43,6 +41,7 @@ func main() {
 		mirrorPairs        multiStringFlag
 		discoveryEndpoints multiStringFlag
 		cacheMaxBytes      int64
+		heartbeatInterval  time.Duration
 	)
 
 	flag.StringVar(&listenAddr, "listen", "", "gRPC listen endpoint with IP, e.g. 10.0.0.12:50051")
@@ -57,6 +56,7 @@ func main() {
 	flag.Var(&mirrorPairs, "registry-mirror", "repeatable registry mirror mapping, format <registry>=<mirror>[,<mirror>...]")
 	flag.Var(&discoveryEndpoints, "discovery-endpoint", "repeatable discovery gRPC endpoint, e.g. 10.0.0.2:60051")
 	flag.Int64Var(&cacheMaxBytes, "cache-max-bytes", 0, "max layer cache bytes (0 means default: min(1TB, 60% of free space))")
+	flag.DurationVar(&heartbeatInterval, "heartbeat-interval", 10*time.Second, "interval between discovery heartbeats")
 	flag.Parse()
 
 	if err := validateListenEndpoint(listenAddr); err != nil {
@@ -117,6 +117,7 @@ func main() {
 		svc.SetRegistryMirrors(registryMirrors)
 	}
 	svc.SetPeerFetchConfig(listenAddr, discoveryEndpoints)
+	svc.SetHeartbeatInterval(heartbeatInterval)
 	log.Printf("layer cache limit bytes=%s", strconv.FormatInt(svc.CacheLimitBytes(), 10))
 	var pendingMu sync.RWMutex
 	pending := make(map[string]struct{})
@@ -165,7 +166,7 @@ func main() {
 				out = append(out, k)
 			}
 			return out
-		}, heartbeatNow)
+		}, heartbeatNow, heartbeatInterval)
 	}
 
 	go func() {
@@ -184,7 +185,7 @@ func main() {
 	grpcServer.GracefulStop()
 }
 
-func registerHeartbeatLoop(ctx context.Context, discoveryAddr, nodeID, endpoint, cacheDir string, cacheMaxBytes int64, pendingImages func() []string, trigger <-chan struct{}) {
+func registerHeartbeatLoop(ctx context.Context, discoveryAddr, nodeID, endpoint, cacheDir string, cacheMaxBytes int64, pendingImages func() []string, trigger <-chan struct{}, heartbeatInterval time.Duration) {
 	ticker := time.NewTicker(heartbeatInterval)
 	defer ticker.Stop()
 

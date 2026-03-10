@@ -22,9 +22,10 @@ _runtime_version.ValidateProtobufRuntimeVersion(
 _sym_db = _symbol_database.Default()
 
 
+from google.protobuf import duration_pb2 as google_dot_protobuf_dot_duration__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1e\x61pi/afsproxy/v1/afsproxy.proto\x12\x0b\x61\x66sproxy.v1\"E\n\rStatusRequest\x12\x1b\n\x13include_layerstores\x18\x01 \x01(\x08\x12\x17\n\x0finclude_afslets\x18\x02 \x01(\x08\"w\n\rStatusSummary\x12\x1c\n\x14layerstore_instances\x18\x01 \x01(\x03\x12\x18\n\x10\x61\x66slet_instances\x18\x02 \x01(\x03\x12\x18\n\x10\x61\x66slet_reachable\x18\x03 \x01(\x03\x12\x14\n\x0ctotal_layers\x18\x04 \x01(\x03\"\xa7\x01\n\x12LayerstoreInstance\x12\x0f\n\x07node_id\x18\x01 \x01(\t\x12\x10\n\x08\x65ndpoint\x18\x02 \x01(\t\x12\x16\n\x0elast_seen_unix\x18\x03 \x01(\x03\x12\x17\n\x0f\x63\x61\x63he_max_bytes\x18\x04 \x01(\x03\x12&\n\x06layers\x18\x05 \x03(\x0b\x32\x16.afsproxy.v1.LayerInfo\x12\x15\n\rcached_images\x18\x06 \x03(\t\"-\n\tLayerInfo\x12\x0e\n\x06\x64igest\x18\x01 \x01(\t\x12\x10\n\x08\x61\x66s_size\x18\x02 \x01(\x03\"\xfc\x01\n\x0e\x41\x66sletInstance\x12\x10\n\x08\x65ndpoint\x18\x01 \x01(\t\x12\x11\n\treachable\x18\x02 \x01(\x08\x12\r\n\x05\x65rror\x18\x03 \x01(\t\x12\x1a\n\x12running_containers\x18\x04 \x01(\x03\x12\x17\n\x0flimit_cpu_cores\x18\x05 \x01(\x03\x12\x17\n\x0flimit_memory_mb\x18\x06 \x01(\x03\x12\x16\n\x0eused_cpu_cores\x18\x07 \x01(\x03\x12\x16\n\x0eused_memory_mb\x18\x08 \x01(\x03\x12\x1b\n\x13\x61vailable_cpu_cores\x18\t \x01(\x03\x12\x1b\n\x13\x61vailable_memory_mb\x18\n \x01(\x03\".\n\x0bStatusError\x12\x0e\n\x06source\x18\x01 \x01(\t\x12\x0f\n\x07message\x18\x02 \x01(\t\"\xdb\x01\n\x0eStatusResponse\x12-\n\x07summary\x18\x01 \x01(\x0b\x32\x1a.afsproxy.v1.StatusSummaryH\x00\x12\x35\n\nlayerstore\x18\x02 \x01(\x0b\x32\x1f.afsproxy.v1.LayerstoreInstanceH\x00\x12-\n\x06\x61\x66slet\x18\x03 \x01(\x0b\x32\x1b.afsproxy.v1.AfsletInstanceH\x00\x12)\n\x05\x65rror\x18\x04 \x01(\x0b\x32\x18.afsproxy.v1.StatusErrorH\x00\x42\t\n\x07payload2O\n\x08\x41\x66sProxy\x12\x43\n\x06Status\x12\x1a.afsproxy.v1.StatusRequest\x1a\x1b.afsproxy.v1.StatusResponse0\x01\x42\x32Z0github.com/reyoung/afs/pkg/afsproxypb;afsproxypbb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x1e\x61pi/afsproxy/v1/afsproxy.proto\x12\x0b\x61\x66sproxy.v1\x1a\x1egoogle/protobuf/duration.proto\"E\n\rStatusRequest\x12\x1b\n\x13include_layerstores\x18\x01 \x01(\x08\x12\x17\n\x0finclude_afslets\x18\x02 \x01(\x08\"w\n\rStatusSummary\x12\x1c\n\x14layerstore_instances\x18\x01 \x01(\x03\x12\x18\n\x10\x61\x66slet_instances\x18\x02 \x01(\x03\x12\x18\n\x10\x61\x66slet_reachable\x18\x03 \x01(\x03\x12\x14\n\x0ctotal_layers\x18\x04 \x01(\x03\"\xa7\x01\n\x12LayerstoreInstance\x12\x0f\n\x07node_id\x18\x01 \x01(\t\x12\x10\n\x08\x65ndpoint\x18\x02 \x01(\t\x12\x16\n\x0elast_seen_unix\x18\x03 \x01(\x03\x12\x17\n\x0f\x63\x61\x63he_max_bytes\x18\x04 \x01(\x03\x12&\n\x06layers\x18\x05 \x03(\x0b\x32\x16.afsproxy.v1.LayerInfo\x12\x15\n\rcached_images\x18\x06 \x03(\t\"-\n\tLayerInfo\x12\x0e\n\x06\x64igest\x18\x01 \x01(\t\x12\x10\n\x08\x61\x66s_size\x18\x02 \x01(\x03\"\xfc\x01\n\x0e\x41\x66sletInstance\x12\x10\n\x08\x65ndpoint\x18\x01 \x01(\t\x12\x11\n\treachable\x18\x02 \x01(\x08\x12\r\n\x05\x65rror\x18\x03 \x01(\t\x12\x1a\n\x12running_containers\x18\x04 \x01(\x03\x12\x17\n\x0flimit_cpu_cores\x18\x05 \x01(\x03\x12\x17\n\x0flimit_memory_mb\x18\x06 \x01(\x03\x12\x16\n\x0eused_cpu_cores\x18\x07 \x01(\x03\x12\x16\n\x0eused_memory_mb\x18\x08 \x01(\x03\x12\x1b\n\x13\x61vailable_cpu_cores\x18\t \x01(\x03\x12\x1b\n\x13\x61vailable_memory_mb\x18\n \x01(\x03\".\n\x0bStatusError\x12\x0e\n\x06source\x18\x01 \x01(\t\x12\x0f\n\x07message\x18\x02 \x01(\t\"\xdb\x01\n\x0eStatusResponse\x12-\n\x07summary\x18\x01 \x01(\x0b\x32\x1a.afsproxy.v1.StatusSummaryH\x00\x12\x35\n\nlayerstore\x18\x02 \x01(\x0b\x32\x1f.afsproxy.v1.LayerstoreInstanceH\x00\x12-\n\x06\x61\x66slet\x18\x03 \x01(\x0b\x32\x1b.afsproxy.v1.AfsletInstanceH\x00\x12)\n\x05\x65rror\x18\x04 \x01(\x0b\x32\x18.afsproxy.v1.StatusErrorH\x00\x42\t\n\x07payload\"^\n\x14PrefetchImageRequest\x12\r\n\x05image\x18\x01 \x01(\t\x12\x0b\n\x03tag\x18\x02 \x01(\t\x12*\n\x07timeout\x18\x03 \x01(\x0b\x32\x19.google.protobuf.Duration\"\x17\n\x15PrefetchImageResponse2\xa7\x01\n\x08\x41\x66sProxy\x12\x43\n\x06Status\x12\x1a.afsproxy.v1.StatusRequest\x1a\x1b.afsproxy.v1.StatusResponse0\x01\x12V\n\rPrefetchImage\x12!.afsproxy.v1.PrefetchImageRequest\x1a\".afsproxy.v1.PrefetchImageResponseB2Z0github.com/reyoung/afs/pkg/afsproxypb;afsproxypbb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -32,20 +33,24 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'api.afsproxy.v1.afsproxy_pb
 if not _descriptor._USE_C_DESCRIPTORS:
   _globals['DESCRIPTOR']._loaded_options = None
   _globals['DESCRIPTOR']._serialized_options = b'Z0github.com/reyoung/afs/pkg/afsproxypb;afsproxypb'
-  _globals['_STATUSREQUEST']._serialized_start=47
-  _globals['_STATUSREQUEST']._serialized_end=116
-  _globals['_STATUSSUMMARY']._serialized_start=118
-  _globals['_STATUSSUMMARY']._serialized_end=237
-  _globals['_LAYERSTOREINSTANCE']._serialized_start=240
-  _globals['_LAYERSTOREINSTANCE']._serialized_end=407
-  _globals['_LAYERINFO']._serialized_start=409
-  _globals['_LAYERINFO']._serialized_end=454
-  _globals['_AFSLETINSTANCE']._serialized_start=457
-  _globals['_AFSLETINSTANCE']._serialized_end=709
-  _globals['_STATUSERROR']._serialized_start=711
-  _globals['_STATUSERROR']._serialized_end=757
-  _globals['_STATUSRESPONSE']._serialized_start=760
-  _globals['_STATUSRESPONSE']._serialized_end=979
-  _globals['_AFSPROXY']._serialized_start=981
-  _globals['_AFSPROXY']._serialized_end=1060
+  _globals['_STATUSREQUEST']._serialized_start=79
+  _globals['_STATUSREQUEST']._serialized_end=148
+  _globals['_STATUSSUMMARY']._serialized_start=150
+  _globals['_STATUSSUMMARY']._serialized_end=269
+  _globals['_LAYERSTOREINSTANCE']._serialized_start=272
+  _globals['_LAYERSTOREINSTANCE']._serialized_end=439
+  _globals['_LAYERINFO']._serialized_start=441
+  _globals['_LAYERINFO']._serialized_end=486
+  _globals['_AFSLETINSTANCE']._serialized_start=489
+  _globals['_AFSLETINSTANCE']._serialized_end=741
+  _globals['_STATUSERROR']._serialized_start=743
+  _globals['_STATUSERROR']._serialized_end=789
+  _globals['_STATUSRESPONSE']._serialized_start=792
+  _globals['_STATUSRESPONSE']._serialized_end=1011
+  _globals['_PREFETCHIMAGEREQUEST']._serialized_start=1013
+  _globals['_PREFETCHIMAGEREQUEST']._serialized_end=1107
+  _globals['_PREFETCHIMAGERESPONSE']._serialized_start=1109
+  _globals['_PREFETCHIMAGERESPONSE']._serialized_end=1132
+  _globals['_AFSPROXY']._serialized_start=1135
+  _globals['_AFSPROXY']._serialized_end=1302
 # @@protoc_insertion_point(module_scope)

@@ -2,10 +2,13 @@ syntax = "proto3";
 
 package afsproxy.v1;
 
+import "google/protobuf/duration.proto";
+
 option go_package = "github.com/reyoung/afs/pkg/afsproxypb;afsproxypb";
 
 service AfsProxy {
   rpc Status(StatusRequest) returns (stream StatusResponse);
+  rpc PrefetchImage(PrefetchImageRequest) returns (PrefetchImageResponse);
 }
 
 message StatusRequest {
@@ -60,3 +63,11 @@ message StatusResponse {
     StatusError error = 4;
   }
 }
+
+message PrefetchImageRequest {
+  string image = 1;
+  string tag   = 2;
+  google.protobuf.Duration timeout = 3; // overall timeout; server uses default 10min if not set
+}
+
+message PrefetchImageResponse {}

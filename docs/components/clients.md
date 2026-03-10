@@ -33,6 +33,8 @@ Asyncio + grpclib client library for integration in Python applications.
 - High level:
   - `execute(ExecuteInput)` with typed request models and typed event stream.
   - `status()` returns typed proxy status events.
+  - `prefetch_image(image, tag, timeout)` warms an image cluster-wide;
+    returns `None` on success, raises `GRPCError(UNAVAILABLE)` if all nodes failed.
 
 ### Streaming Model
 

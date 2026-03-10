@@ -5,6 +5,7 @@ import sys
 from concurrent.futures import Executor, ThreadPoolExecutor
 from typing import AsyncIterator, Optional
 
+from google.protobuf.duration_pb2 import Duration
 from grpclib.client import Channel
 
 from ._tar_stream import TarGzParser
@@ -183,6 +184,32 @@ class AfsClient:
             elif kind == "error":
                 p = resp.error
                 yield ProxyStatusError(source=p.source, message=p.message)
+
+    async def prefetch_image(
+        self,
+        *,
+        image: str,
+        tag: str = "",
+        timeout: Optional[float] = None,  # seconds
+    ) -> None:
+        """Warm an image on layerstore nodes cluster-wide via afs-proxy.
+
+        Args:
+            image: Container image name, e.g. ``registry.example.com/myimage``.
+            tag:   Image tag. Defaults to ``""`` (server interprets as ``latest``).
+            timeout: Overall timeout in seconds. Server defaults to 10 minutes if
+                     not specified.
+
+        Raises:
+            grpclib.exceptions.GRPCError: if the server returns a non-OK status
+                (e.g. UNAVAILABLE when all nodes failed to prefetch).
+        """
+        req = proxypb.PrefetchImageRequest(image=image, tag=tag)
+        if timeout is not None:
+            secs = int(timeout)
+            nanos = int((timeout - secs) * 1_000_000_000)
+            req.timeout.CopyFrom(Duration(seconds=secs, nanos=nanos))
+        await self._proxy_stub.PrefetchImage(req)
 
     async def raw_execute(self, requests: AsyncIterator[pb.ExecuteRequest]) -> AsyncIterator[pb.ExecuteResponse]:
         """Low-level Execute API using raw protobuf frames."""

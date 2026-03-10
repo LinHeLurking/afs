@@ -21,17 +21,19 @@ import (
 
 func main() {
 	var (
-		grpcListen      string
-		httpListen      string
-		afsletTarget    string
-		proxyPeers      string
-		nodeID          string
-		dialTimeout     time.Duration
-		statusTimeout   time.Duration
-		defaultBackoff  time.Duration
-		httpPeerTimeout time.Duration
-		gracefulTimeout time.Duration
-		discoveryTarget string
+		grpcListen        string
+		httpListen        string
+		afsletTarget      string
+		proxyPeers        string
+		nodeID            string
+		dialTimeout       time.Duration
+		statusTimeout     time.Duration
+		defaultBackoff    time.Duration
+		httpPeerTimeout   time.Duration
+		gracefulTimeout   time.Duration
+		discoveryTarget   string
+		prefetchReplicas  int
+		heartbeatInterval time.Duration
 	)
 
 	flag.StringVar(&grpcListen, "listen", ":62051", "gRPC listen address")
@@ -45,6 +47,8 @@ func main() {
 	flag.DurationVar(&httpPeerTimeout, "peer-http-timeout", 2*time.Second, "peer query timeout for cluster dispatching status")
 	flag.DurationVar(&gracefulTimeout, "graceful-timeout", 10*time.Second, "graceful shutdown timeout")
 	flag.StringVar(&discoveryTarget, "discovery-target", "", "discovery DNS target host:port for layerstore status query")
+	flag.IntVar(&prefetchReplicas, "prefetch-replicas", 3, "number of nodes to warm per image")
+	flag.DurationVar(&heartbeatInterval, "heartbeat-interval", 10*time.Second, "expected grpcd heartbeat interval (used for p2p_wait_timeout calculation)")
 	flag.Parse()
 
 	svc := afsproxy.NewService(afsproxy.Config{
@@ -56,6 +60,8 @@ func main() {
 		DefaultBackoff:    defaultBackoff,
 		HTTPClientTimeout: httpPeerTimeout,
 		DiscoveryTarget:   discoveryTarget,
+		PrefetchReplicas:  prefetchReplicas,
+		HeartbeatInterval: heartbeatInterval,
 	})
 
 	grpcLis, err := net.Listen("tcp", grpcListen)

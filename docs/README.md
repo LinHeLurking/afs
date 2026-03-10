@@ -22,6 +22,10 @@ This directory contains architecture and component design documents for AFS.
   - Execute proxy and scheduling design.
 - `docs/components/clients.md`
   - `afs_cli` and Python SDK behavior.
+- `docs/prefetch_image.md`
+  - PrefetchImage interface: purpose, usage, configuration, and P2P semantics.
+- `docs/prefetch_image.zh-CN.md`
+  - 镜像预取接口说明（中文）。
 
 ## Scope
 

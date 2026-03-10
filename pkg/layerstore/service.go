@@ -74,6 +74,7 @@ type Service struct {
 	localEndpoint      string
 	discoveryEndpoints []string
 	peerFetchTimeout   time.Duration
+	heartbeatInterval  time.Duration
 	imagePeerChecker   func(ctx context.Context, imageKey string) (bool, error)
 }
 
@@ -188,6 +189,13 @@ func (s *Service) SetPeerFetchConfig(localEndpoint string, discoveryEndpoints []
 	s.discoveryEndpoints = out
 }
 
+func (s *Service) SetHeartbeatInterval(d time.Duration) {
+	if d <= 0 {
+		d = 10 * time.Second
+	}
+	s.heartbeatInterval = d
+}
+
 func (s *Service) PullImage(ctx context.Context, req *layerstorepb.PullImageRequest) (*layerstorepb.PullImageResponse, error) {
 	if req == nil || strings.TrimSpace(req.GetImage()) == "" {
 		return nil, status.Error(codes.InvalidArgument, "image is required")
@@ -213,6 +221,20 @@ func (s *Service) PullImage(ctx context.Context, req *layerstorepb.PullImageRequ
 	if s.pullReport != nil {
 		s.pullReport(imgKey, true)
 		defer s.pullReport(imgKey, false)
+	}
+	forceP2P := req.GetForceP2P()
+	if forceP2P {
+		p2pTimeout := req.GetP2PWaitTimeout().AsDuration()
+		if p2pTimeout <= 0 {
+			hb := s.heartbeatInterval
+			if hb <= 0 {
+				hb = 10 * time.Second
+			}
+			p2pTimeout = 2*hb + 30*time.Second
+		}
+		if err := s.waitForP2PPeer(ctx, imgKey, p2pTimeout); err != nil {
+			return nil, err
+		}
 	}
 	forceLocalFetch := req.GetForceLocalFetch()
 	log.Printf("pull image requested: image=%s tag=%s platform=%s/%s variant=%s force_local_fetch=%v", req.GetImage(), req.GetTag(), platformOS, platformArch, platformVariant, forceLocalFetch)
@@ -773,6 +795,43 @@ func (s *Service) ensureLayer(ctx context.Context, f fetcher, image, tag string,
 		log.Printf("warning: enforce cache limit failed: %v", pruneErr)
 	}
 	return fullPath, st.Size(), false, nil
+}
+
+const p2pPollInterval = 2 * time.Second
+const p2pMaxConsecFail = 5
+
+func (s *Service) waitForP2PPeer(ctx context.Context, imgKey string, timeout time.Duration) error {
+	dctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	ticker := time.NewTicker(p2pPollInterval)
+	defer ticker.Stop()
+
+	consecFail := 0
+	for {
+		found, err := s.peerHasImage(dctx, imgKey)
+		if err != nil {
+			consecFail++
+			if consecFail >= p2pMaxConsecFail {
+				return status.Errorf(codes.Unavailable,
+					"discovery query failed %d consecutive times: %v", p2pMaxConsecFail, err)
+			}
+		} else {
+			consecFail = 0
+			if found {
+				return nil
+			}
+		}
+		select {
+		case <-dctx.Done():
+			if ctx.Err() != nil {
+				return status.Error(codes.Canceled, "canceled while waiting for p2p peer")
+			}
+			return status.Errorf(codes.DeadlineExceeded,
+				"timed out waiting for p2p peer to cache image %s", imgKey)
+		case <-ticker.C:
+		}
+	}
 }
 
 func (s *Service) peerHasImage(ctx context.Context, imageKey string) (bool, error) {

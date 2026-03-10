@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,10 +23,13 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/reyoung/afs/pkg/afsletpb"
 	"github.com/reyoung/afs/pkg/afsproxypb"
 	"github.com/reyoung/afs/pkg/discoverypb"
+	"github.com/reyoung/afs/pkg/layerstorepb"
+	"github.com/reyoung/afs/pkg/registry"
 )
 
 const (
@@ -49,6 +53,17 @@ type Config struct {
 	StatusTimeout     time.Duration
 	DefaultBackoff    time.Duration
 	HTTPClientTimeout time.Duration
+	PrefetchReplicas  int           // number of nodes to warm per image (default 3)
+	HeartbeatInterval time.Duration // expected grpcd heartbeat interval (used for p2p_wait_timeout)
+	RegistryAuthPairs []RegistryAuthPair
+}
+
+// RegistryAuthPair holds registry auth credentials for proxy's registry client.
+type RegistryAuthPair struct {
+	Registry    string
+	Username    string
+	Password    string
+	BearerToken string
 }
 
 type Service struct {
@@ -63,6 +78,9 @@ type Service struct {
 	statusTimeout     time.Duration
 	defaultBackoff    time.Duration
 	httpClientTimeout time.Duration
+	prefetchReplicas  int
+	heartbeatInterval time.Duration
+	registryAuthPairs []RegistryAuthPair
 
 	dispatching atomic.Int64
 
@@ -92,6 +110,12 @@ type dispatchStatusResponse struct {
 }
 
 func NewService(cfg Config) *Service {
+	if cfg.PrefetchReplicas <= 0 {
+		cfg.PrefetchReplicas = 3
+	}
+	if cfg.HeartbeatInterval <= 0 {
+		cfg.HeartbeatInterval = 10 * time.Second
+	}
 	s := &Service{
 		afsletTarget:      strings.TrimSpace(cfg.AfsletTarget),
 		proxyPeersTarget:  strings.TrimSpace(cfg.ProxyPeersTarget),
@@ -101,6 +125,9 @@ func NewService(cfg Config) *Service {
 		statusTimeout:     cfg.StatusTimeout,
 		defaultBackoff:    cfg.DefaultBackoff,
 		httpClientTimeout: cfg.HTTPClientTimeout,
+		prefetchReplicas:  cfg.PrefetchReplicas,
+		heartbeatInterval: cfg.HeartbeatInterval,
+		registryAuthPairs: append([]RegistryAuthPair(nil), cfg.RegistryAuthPairs...),
 		rand:              rand.New(rand.NewSource(time.Now().UnixNano())),
 	}
 	if s.afsletTarget == "" {
@@ -739,4 +766,243 @@ func writeJSON(w http.ResponseWriter, statusCode int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(statusCode)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+// PrefetchImage warms the image on a set of layerstore nodes.
+// It selects a seed node to pull from registry (force_p2p=false), then warms
+// the remaining nodes via P2P (force_p2p=true) concurrently.
+func (s *Service) PrefetchImage(ctx context.Context, req *afsproxypb.PrefetchImageRequest) (*afsproxypb.PrefetchImageResponse, error) {
+	if req == nil || strings.TrimSpace(req.GetImage()) == "" {
+		return nil, status.Error(codes.InvalidArgument, "image is required")
+	}
+
+	// 1. Parse overall timeout
+	timeout := 10 * time.Minute
+	if d := req.GetTimeout().AsDuration(); d > 0 {
+		timeout = d
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
+
+	// 2. Fetch full layerstore node list from discovery
+	instances, err := s.fetchLayerstoreServices(ctx)
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "list nodes: %v", err)
+	}
+	if len(instances) == 0 {
+		return &afsproxypb.PrefetchImageResponse{}, nil
+	}
+
+	// 3. Query manifest to get total compressed size for space filtering
+	totalCompressed, err := s.fetchTotalCompressedSize(ctx, req.GetImage(), req.GetTag())
+	if err != nil {
+		log.Printf("[prefetch] warning: manifest fetch failed image=%s tag=%s: %v; skipping space filter", req.GetImage(), req.GetTag(), err)
+		totalCompressed = 0
+	}
+
+	// 4. Filter nodes by available space (need at least 5x compressed size)
+	var candidates []*afsproxypb.LayerstoreInstance
+	if totalCompressed > 0 {
+		candidates = filterByAvailSpace(instances, totalCompressed*5)
+	} else {
+		candidates = append([]*afsproxypb.LayerstoreInstance(nil), instances...)
+	}
+	if len(candidates) == 0 {
+		candidates = append([]*afsproxypb.LayerstoreInstance(nil), instances...)
+	}
+
+	// 5. Sort by node_id and take top N
+	candidates = topNByNodeID(candidates, s.prefetchReplicas)
+
+	// 6. Select seed node
+	seed, rest := selectSeed(candidates, s.nodeID, s.heartbeatInterval)
+
+	// 7. Warm seed node (force_p2p=false, pull from registry)
+	log.Printf("[prefetch] warming seed node=%s image=%s tag=%s", seed.GetNodeId(), req.GetImage(), req.GetTag())
+	seedErr := s.prefetchOneNode(ctx, seed, req.GetImage(), req.GetTag(), false, 0)
+	if seedErr != nil {
+		log.Printf("[prefetch] seed node=%s failed: %v", seed.GetNodeId(), seedErr)
+		return nil, status.Errorf(codes.Unavailable, "seed node prefetch failed: %v", seedErr)
+	}
+	log.Printf("[prefetch] seed node=%s warmed successfully", seed.GetNodeId())
+
+	// 8. Warm remaining nodes concurrently (force_p2p=true)
+	p2pTimeout := time.Until(deadline)
+	maxP2PTimeout := 2*s.heartbeatInterval + 30*time.Second
+	if p2pTimeout <= 0 || p2pTimeout > maxP2PTimeout {
+		p2pTimeout = maxP2PTimeout
+	}
+	restResults := s.prefetchConcurrent(ctx, rest, req.GetImage(), req.GetTag(), p2pTimeout)
+
+	// 9. Log failures server-side only; return UNAVAILABLE only if all p2p nodes failed
+	failCount := 0
+	for nodeID, err := range restResults {
+		if err != nil {
+			failCount++
+			log.Printf("[prefetch] p2p node=%s failed: %v", nodeID, err)
+		} else {
+			log.Printf("[prefetch] p2p node=%s warmed successfully", nodeID)
+		}
+	}
+	if len(rest) > 0 && failCount == len(rest) {
+		return nil, status.Errorf(codes.Unavailable, "all %d p2p nodes failed to prefetch image", len(rest))
+	}
+	return &afsproxypb.PrefetchImageResponse{}, nil
+}
+
+// filterByAvailSpace filters instances that have sufficient available cache space.
+// avail = CacheMaxBytes - sum(Layers[i].AfsSize)
+func filterByAvailSpace(instances []*afsproxypb.LayerstoreInstance, threshold int64) []*afsproxypb.LayerstoreInstance {
+	out := make([]*afsproxypb.LayerstoreInstance, 0, len(instances))
+	for _, inst := range instances {
+		var used int64
+		for _, l := range inst.GetLayers() {
+			used += l.GetAfsSize()
+		}
+		avail := inst.GetCacheMaxBytes() - used
+		if avail >= threshold {
+			out = append(out, inst)
+		}
+	}
+	return out
+}
+
+// topNByNodeID sorts instances by NodeId lexicographically and returns the first n.
+func topNByNodeID(instances []*afsproxypb.LayerstoreInstance, n int) []*afsproxypb.LayerstoreInstance {
+	sorted := append([]*afsproxypb.LayerstoreInstance(nil), instances...)
+	sort.Slice(sorted, func(i, j int) bool {
+		return sorted[i].GetNodeId() < sorted[j].GetNodeId()
+	})
+	if n > 0 && len(sorted) > n {
+		sorted = sorted[:n]
+	}
+	return sorted
+}
+
+// selectSeed picks the seed node: prefers localNodeID, then node with most available space,
+// then most recently seen node. Returns (seed, rest).
+func selectSeed(candidates []*afsproxypb.LayerstoreInstance, localNodeID string, hbInterval time.Duration) (*afsproxypb.LayerstoreInstance, []*afsproxypb.LayerstoreInstance) {
+	if len(candidates) == 0 {
+		return nil, nil
+	}
+	if len(candidates) == 1 {
+		return candidates[0], nil
+	}
+
+	// Try to find local node
+	for i, inst := range candidates {
+		if inst.GetNodeId() == localNodeID {
+			rest := append(append([]*afsproxypb.LayerstoreInstance(nil), candidates[:i]...), candidates[i+1:]...)
+			return inst, rest
+		}
+	}
+
+	// Pick node with most available space; tie-break by most recently seen
+	now := time.Now().Unix()
+	staleCutoff := now - int64((2*hbInterval).Seconds())
+	best := 0
+	var bestAvail int64 = -1
+	for i, inst := range candidates {
+		var used int64
+		for _, l := range inst.GetLayers() {
+			used += l.GetAfsSize()
+		}
+		avail := inst.GetCacheMaxBytes() - used
+		isFresh := inst.GetLastSeenUnix() >= staleCutoff
+		bestFresh := candidates[best].GetLastSeenUnix() >= staleCutoff
+		if avail > bestAvail || (avail == bestAvail && isFresh && !bestFresh) {
+			bestAvail = avail
+			best = i
+		}
+	}
+	rest := append(append([]*afsproxypb.LayerstoreInstance(nil), candidates[:best]...), candidates[best+1:]...)
+	return candidates[best], rest
+}
+
+// fetchTotalCompressedSize queries the registry manifest to get sum of compressed layer sizes.
+func (s *Service) fetchTotalCompressedSize(ctx context.Context, image, tag string) (int64, error) {
+	c := registry.NewClient(nil)
+	for _, auth := range s.registryAuthPairs {
+		if auth.BearerToken != "" {
+			if err := c.LoginWithToken(auth.Registry, auth.BearerToken); err != nil {
+				return 0, fmt.Errorf("registry auth %s: %w", auth.Registry, err)
+			}
+		} else if auth.Username != "" {
+			if err := c.Login(auth.Registry, auth.Username, auth.Password); err != nil {
+				return 0, fmt.Errorf("registry auth %s: %w", auth.Registry, err)
+			}
+		}
+	}
+	layers, err := c.GetLayersForPlatform(ctx, image, tag, "linux", "amd64", "")
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, l := range layers {
+		total += l.Size
+	}
+	return total, nil
+}
+
+// prefetchOneNode dials the layerstore gRPC endpoint and calls PullImage.
+func (s *Service) prefetchOneNode(ctx context.Context, inst *afsproxypb.LayerstoreInstance, image, tag string, forceP2P bool, p2pWait time.Duration) error {
+	endpoint := strings.TrimSpace(inst.GetEndpoint())
+	if endpoint == "" {
+		return fmt.Errorf("node %s has empty endpoint", inst.GetNodeId())
+	}
+	dialCtx, dialCancel := context.WithTimeout(ctx, s.dialTimeout)
+	conn, err := grpc.DialContext(dialCtx, endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithBlock())
+	dialCancel()
+	if err != nil {
+		return fmt.Errorf("dial %s: %w", endpoint, err)
+	}
+	defer conn.Close()
+
+	pullReq := &layerstorepb.PullImageRequest{
+		Image:    image,
+		Tag:      tag,
+		ForceP2P: forceP2P,
+	}
+	if forceP2P && p2pWait > 0 {
+		pullReq.P2PWaitTimeout = durationpb.New(p2pWait)
+	}
+	client := layerstorepb.NewLayerStoreClient(conn)
+	_, err = client.PullImage(ctx, pullReq)
+	return err
+}
+
+// prefetchConcurrent warms multiple nodes concurrently and returns a map of nodeID -> error.
+func (s *Service) prefetchConcurrent(ctx context.Context, nodes []*afsproxypb.LayerstoreInstance, image, tag string, p2pWait time.Duration) map[string]error {
+	if len(nodes) == 0 {
+		return nil
+	}
+	type result struct {
+		nodeID string
+		err    error
+	}
+	ch := make(chan result, len(nodes))
+	var wg sync.WaitGroup
+	for _, node := range nodes {
+		node := node
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			log.Printf("[prefetch] warming p2p node=%s image=%s tag=%s", node.GetNodeId(), image, tag)
+			err := s.prefetchOneNode(ctx, node, image, tag, true, p2pWait)
+			if err != nil {
+				log.Printf("[prefetch] p2p node=%s failed: %v", node.GetNodeId(), err)
+			} else {
+				log.Printf("[prefetch] p2p node=%s warmed successfully", node.GetNodeId())
+			}
+			ch <- result{nodeID: node.GetNodeId(), err: err}
+		}()
+	}
+	wg.Wait()
+	close(ch)
+	out := make(map[string]error, len(nodes))
+	for r := range ch {
+		out[r.nodeID] = r.err
+	}
+	return out
 }

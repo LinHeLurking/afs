@@ -30,6 +30,7 @@ discovery:
 grpcd:
   containerPort: 50051
   cacheDir: /var/lib/afs/layerstore
+  heartbeatInterval: "10s"
   registryAuth:
     enabled: false
     registry: ""
@@ -86,6 +87,9 @@ afsProxy:
   httpPort: 62052
   dispatchBackoff: 50ms
   gracefulTimeout: 10s
+  prefetch:
+    replicas: 3
+    heartbeatInterval: "10s"
   service:
     type: LoadBalancer
     port: 62051

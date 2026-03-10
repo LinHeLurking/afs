@@ -35,6 +35,7 @@ spec:
             - -cache-dir={{ .Values.grpcd.cacheDir }}
             - -node-id=$(NODE_ID)
             - -discovery-endpoint={{ include "afs.discoveryHeadlessServiceName" . }}:{{ .Values.discovery.service.port }}
+            - -heartbeat-interval={{ .Values.grpcd.heartbeatInterval }}
             {{- if .Values.grpcd.registryAuth.enabled }}
             {{- if eq (trim .Values.grpcd.registryAuth.registry) "" }}
             {{- fail "grpcd.registryAuth.registry must be non-empty when grpcd.registryAuth.enabled=true" }}

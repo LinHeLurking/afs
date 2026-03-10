@@ -39,6 +39,8 @@ spec:
             - -discovery-target={{ include "afs.discoveryHeadlessServiceName" . }}:{{ .Values.discovery.service.port }}
             - -dispatch-backoff={{ .Values.afsProxy.dispatchBackoff }}
             - -graceful-timeout={{ .Values.afsProxy.gracefulTimeout }}
+            - -prefetch-replicas={{ .Values.afsProxy.prefetch.replicas }}
+            - -heartbeat-interval={{ .Values.afsProxy.prefetch.heartbeatInterval }}
           env:
             - name: GOMAXPROCS
               valueFrom:

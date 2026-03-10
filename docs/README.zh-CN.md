@@ -42,6 +42,10 @@
   - `afs_cli` 与 Python SDK 说明。
 - `docs/components/clients.zh-CN.md`
   - `afs_cli` 与 Python SDK 说明（中文）。
+- `docs/prefetch_image.md`
+  - 镜像预取接口：用途、用法、配置与 P2P 语义。
+- `docs/prefetch_image.zh-CN.md`
+  - 镜像预取接口说明（中文）。
 
 ## 覆盖范围
 

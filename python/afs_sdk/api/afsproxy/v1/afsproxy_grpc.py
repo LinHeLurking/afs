@@ -18,6 +18,10 @@ class AfsProxyBase(abc.ABC):
     async def Status(self, stream: 'grpclib.server.Stream[afsproxy_pb2.StatusRequest, afsproxy_pb2.StatusResponse]') -> None:
         pass
 
+    @abc.abstractmethod
+    async def PrefetchImage(self, stream: 'grpclib.server.Stream[afsproxy_pb2.PrefetchImageRequest, afsproxy_pb2.PrefetchImageResponse]') -> None:
+        pass
+
     def __mapping__(self) -> typing.Dict[str, grpclib.const.Handler]:
         return {
             '/afsproxy.v1.AfsProxy/Status': grpclib.const.Handler(
@@ -25,6 +29,12 @@ class AfsProxyBase(abc.ABC):
                 grpclib.const.Cardinality.UNARY_STREAM,
                 afsproxy_pb2.StatusRequest,
                 afsproxy_pb2.StatusResponse,
+            ),
+            '/afsproxy.v1.AfsProxy/PrefetchImage': grpclib.const.Handler(
+                self.PrefetchImage,
+                grpclib.const.Cardinality.UNARY_UNARY,
+                afsproxy_pb2.PrefetchImageRequest,
+                afsproxy_pb2.PrefetchImageResponse,
             ),
         }
 
@@ -37,4 +47,10 @@ class AfsProxyStub:
             '/afsproxy.v1.AfsProxy/Status',
             afsproxy_pb2.StatusRequest,
             afsproxy_pb2.StatusResponse,
+        )
+        self.PrefetchImage = grpclib.client.UnaryUnaryMethod(
+            channel,
+            '/afsproxy.v1.AfsProxy/PrefetchImage',
+            afsproxy_pb2.PrefetchImageRequest,
+            afsproxy_pb2.PrefetchImageResponse,
         )
